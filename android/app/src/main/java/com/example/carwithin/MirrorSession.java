@@ -166,15 +166,20 @@ public final class MirrorSession {
             format.setInteger(MediaFormat.KEY_BIT_RATE,profile.bitrate());format.setInteger(MediaFormat.KEY_FRAME_RATE,profile.fps());
             format.setInteger(MediaFormat.KEY_I_FRAME_INTERVAL,1);
             format.setInteger(MediaFormat.KEY_PRIORITY,0);
-            format.setInteger(MediaFormat.KEY_LATENCY,1); // Encoder hint; actual support is device dependent.
-            if(Build.VERSION.SDK_INT>=29)format.setInteger(MediaFormat.KEY_MAX_B_FRAMES,0);
-            format.setInteger(MediaFormat.KEY_PROFILE, kove==null
-                ? MediaCodecInfo.CodecProfileLevel.AVCProfileBaseline : MediaCodecInfo.CodecProfileLevel.AVCProfileMain);
-            int level=StreamProfile.avcLevel(width,height,profile.fps());
-            format.setInteger(MediaFormat.KEY_LEVEL,level==30?MediaCodecInfo.CodecProfileLevel.AVCLevel3:level==31?MediaCodecInfo.CodecProfileLevel.AVCLevel31:MediaCodecInfo.CodecProfileLevel.AVCLevel4);
-            String name=new MediaCodecList(MediaCodecList.REGULAR_CODECS).findEncoderForFormat(format);
-            try {
-                if(name==null)throw new IllegalStateException("没有Surface H.264编码器");
+            format.setInteger(MediaFormat.KEY_LATENCY,1);
+            if(Build.VERSION.SDK_INT>=29) format.setInteger(MediaFormat.KEY_MAX_B_FRAMES,0);
+
+            if (niux != null) {
+            format.setInteger(MediaFormat.KEY_PROFILE, MediaCodecInfo.CodecProfileLevel.AVCProfileHigh);
+            } else {
+            format.setInteger(MediaFormat.KEY_PROFILE, kove == null ? MediaCodecInfo.CodecProfileLevel.AVCProfileBaseline : MediaCodecInfo.CodecProfileLevel.AVCProfileMain);
+            }
+
+int level=StreamProfile.avcLevel(width,height,profile.fps());
+format.setInteger(MediaFormat.KEY_LEVEL,level==30?MediaCodecInfo.CodecProfileLevel.AVCLevel3:level==31?MediaCodecInfo.CodecProfileLevel.AVCLevel31:MediaCodecInfo.CodecProfileLevel.AVCLevel4);
+String name=new MediaCodecList(MediaCodecList.REGULAR_CODECS).findEncoderForFormat(format);
+try {
+    if(name==null)throw new IllegalStateException("没有Surface H.264编码器");
                 codec=MediaCodec.createByCodecName(name);codec.configure(format,null,null,MediaCodec.CONFIGURE_FLAG_ENCODE);
                 gpu=new GpuEncoderSurface(codec.createInputSurface(),width,height);codec.start();
                 listener.log("输入路径：OpenGL → 编码器Surface（省去CPU RGB→YUV，来源仍为Bitmap）");
