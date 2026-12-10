@@ -27,6 +27,7 @@ internal enum class InstrumentModel(val title: String, val profile: StreamProfil
     KOVE_450RR_MAN_ISLAND_2("凯越 450RR 曼岛Ⅱ H.264（实验）", StreamProfile.kove450RR()),
     KOVE_800X_HARD("凯越 800X 硬汉（实验）", StreamProfile.kove800XHard()),
     MORINI_XCAPE_1200("摩托莫里尼 X-Cape 1200（实验）", StreamProfile.moriniXCape1200()),
+    NIU_NX_PRO("小牛 NX 风速 Pro（实验）", StreamProfile.easyConn(800, 480, 30, 4000000)),
     HONDA_NS150LA("新大洲本田 NS150LA（实验）", StreamProfile.easyConn(896,768,30,4000000,StreamProfile.Transport.NS150LA_TCP)),
     HONDA_NS150GX("本田 NS150GX（25 款，实验）", StreamProfile.easyConn(1600,700,30,4000000,StreamProfile.Transport.NS150GX_TCP)),
     HONDA_NS125LA("本田 NS125LA 5 寸 TFT（实验）", StreamProfile.easyConn(800,480,24,4194304,StreamProfile.Transport.NS125LA_TCP)),
@@ -75,6 +76,7 @@ internal enum class InstrumentModel(val title: String, val profile: StreamProfil
         NINEBOT_FIVE -> DeviceCatalog.ninebotFiveCandidate(name)
         NINEBOT_SEVEN -> name?.matches(Regex("DIRECT-[A-Za-z0-9]{8}")) == true
         TAILING -> DeviceCatalog.tailingCandidate(name)
+        NIU_NX_PRO -> name?.contains("NIU", ignoreCase = true) == true
         ZEEHO, ZEEHO_AE5I, ZEEHO_AE4I, ZEEHO_AE3, ZEEHO_AE6, ZEEHO_SEPLUS, ZEEHO_AE2, QJ_SAISA_450 ->
             DeviceCatalog.zeehoCandidate(name)
         SHOUQU_FIVE -> DeviceCatalog.shouquCandidate(name) ||
