@@ -31,12 +31,13 @@ internal class NiuConnection : AutoCloseable {
 
             receive()
 
-            // 第一次握手
             sendHandshake()
             handshakeStep = 1
 
-            // 等待最多 2 秒接收仪表的 06 09 许可，如果没有也强行放行
-            negotiated.await(2, TimeUnit.SECONDS)
+            // 等待仪表的 06 09 准备就绪指令
+            if (!negotiated.await(8, TimeUnit.SECONDS)) {
+                throw IOException("小牛仪表未响应完全握手")
+            }
         } catch (e: Exception) {
             fail(e)
             throw e
@@ -60,7 +61,7 @@ internal class NiuConnection : AutoCloseable {
                     offset += size
                     
                     var i = 0
-                    while (i <= offset - 5) {
+                    while (i <= offset - 6) {
                         if (buffer[i] == 0x5a.toByte() && buffer[i+1] == 0xa5.toByte()) {
                             val len = ((buffer[i+2].toInt() and 0xFF) shl 8) or (buffer[i+3].toInt() and 0xFF)
                             val totalLen = 4 + len 
@@ -76,9 +77,11 @@ internal class NiuConnection : AutoCloseable {
                                             try {
                                                 Thread.sleep(200)
                                                 sendHandshake()
-                                                negotiated.countDown()
                                             } catch (_: Exception) {}
                                         }.start()
+                                    } else if (subCmd == 0x09.toByte() && handshakeStep == 2) {
+                                        handshakeStep = 3
+                                        negotiated.countDown()
                                     }
                                 }
                                 
@@ -100,40 +103,75 @@ internal class NiuConnection : AutoCloseable {
     fun send(annexB: ByteArray, timestampMs: Long) {
         try {
             checkHealth()
+            if (annexB.isEmpty()) return
             
-            // 抓包发现每包最大数据量为 4095（加上16字节头和1字节尾巴正好 4112）
-            val MAX_DATA_SIZE = 4095 
-            var offset = 0
+            var cursor = 0
             val currentSeq = (frameSeq++).toShort()
-            val totalFrameSize = annexB.size
 
-            while (offset < annexB.size) {
-                val chunkSize = Math.min(MAX_DATA_SIZE, annexB.size - offset)
+            while (cursor < annexB.size) {
+                val prefix = Avc.startLength(annexB, cursor)
+                if (prefix == 0) {
+                    cursor++ 
+                    continue
+                }
+
+                val nalStart = cursor + prefix
+                var nalEnd = nalStart
+                while (nalEnd < annexB.size && Avc.startLength(annexB, nalEnd) == 0) {
+                    nalEnd++
+                }
+
+                val nalLength = nalEnd - nalStart
+                if (nalLength <= 0) break
                 
-                // 长度 = 16(头) + chunkSize(数据) + 1(尾 0x96)
-                val totalLenField = 16 + chunkSize + 1
+                val nalType = annexB[nalStart].toInt() and 0x1F
 
-                val header = ByteBuffer.allocate(16).order(ByteOrder.BIG_ENDIAN)
-                header.put(0x5a.toByte()).put(0xa5.toByte()) // 魔数 5a a5
-                header.putShort(totalLenField.toShort())     // 包长度
-                header.put(0x03.toByte()).put(0x05.toByte()) // 视频指令
-                header.putShort(currentSeq)                  // 帧序号
-                header.putInt((timestampMs and 0xFFFFFFFFL).toInt()) // 时间戳
-                header.putInt(totalFrameSize)                // 整帧大小
-
-                val packet = ByteArray(16 + chunkSize + 1)
-                System.arraycopy(header.array(), 0, packet, 0, 16)
-                System.arraycopy(annexB, offset, packet, 16, chunkSize)
-                packet[packet.size - 1] = 0x96.toByte() // 包尾
-
-                socket.getOutputStream().write(packet)
-                offset += chunkSize
+                // 【核心逻辑】：精准区分 SPS/PPS 和 视频大帧
+                if (nalType == 7 || nalType == 8) {
+                    // SPS(7) / PPS(8): 带上起始码，单独作为一个包发送
+                    val fullNalStart = cursor // 从起始码开始
+                    val fullNalLength = nalEnd - cursor // 包含起始码的长度
+                    
+                    // 官方抓包里，SPS/PPS的包长字段填的是这个包的长度本身
+                    sendPacket(annexB, fullNalStart, fullNalLength, currentSeq, timestampMs, fullNalLength)
+                } else {
+                    // I帧(5) / P帧(1): 超过 4095 就切片
+                    var offset = 0
+                    while (offset < nalLength) {
+                        val chunkSize = Math.min(4095, nalLength - offset)
+                        // 官方抓包里，切片包的长度字段填的是这一整帧的绝对总大小
+                        sendPacket(annexB, nalStart + offset, chunkSize, currentSeq, timestampMs, annexB.size)
+                        offset += chunkSize
+                    }
+                }
+                cursor = nalEnd
             }
             socket.getOutputStream().flush()
             
         } catch (e: Exception) {
             fail(e)
         }
+    }
+
+    // headerLen4：就是那个神秘的 4 字节（总帧长 / 单包长）
+    private fun sendPacket(data: ByteArray, dataOffset: Int, dataLength: Int, seq: Short, ts: Long, headerLen4: Int) {
+        // 总长 = 16(头) + 数据长 + 1(包尾)
+        val totalLenField = 16 + dataLength + 1
+
+        val header = ByteBuffer.allocate(16).order(ByteOrder.BIG_ENDIAN)
+        header.put(0x5a.toByte()).put(0xa5.toByte()) 
+        header.putShort(totalLenField.toShort())     
+        header.put(0x03.toByte()).put(0x05.toByte()) 
+        header.putShort(seq)                  
+        header.putInt((ts and 0xFFFFFFFFL).toInt()) 
+        header.putInt(headerLen4)                
+
+        val packet = ByteArray(16 + dataLength + 1)
+        System.arraycopy(header.array(), 0, packet, 0, 16)
+        System.arraycopy(data, dataOffset, packet, 16, dataLength)
+        packet[packet.size - 1] = 0x96.toByte()
+
+        socket.getOutputStream().write(packet)
     }
 
     private fun checkHealth() {
