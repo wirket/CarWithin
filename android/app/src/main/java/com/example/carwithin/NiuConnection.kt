@@ -1,6 +1,5 @@
 package com.example.carwithin
 
-import android.os.SystemClock
 import java.io.DataInputStream
 import java.io.IOException
 import java.net.InetSocketAddress
@@ -16,7 +15,6 @@ internal class NiuConnection : AutoCloseable {
     private val negotiated = CountDownLatch(1)
     @Volatile private var closed = false
     @Volatile private var failure: IOException? = null
-    private var nextKeepalive = 0L
     private var frameSequence = 0
 
     // 固定的握手包
@@ -26,21 +24,19 @@ internal class NiuConnection : AutoCloseable {
 
     fun start(route: P2pController.Route) {
         try {
-            // 1. 连接仪表 (小牛的 IP 一般是 192.168.1.1，端口 11119)
             if (route.network() != null) route.network().bindSocket(socket)
-            val remoteIp = route.remote ?: "192.168.1.1" 
             socket.bind(InetSocketAddress(route.local, 0))
+            
+            // 修复了 InetSocketAddress 的类型问题
+            val remoteIp = route.remote ?: java.net.InetAddress.getByName("192.168.1.1")
             socket.connect(InetSocketAddress(remoteIp, 11119), 4000)
             socket.tcpNoDelay = true
 
-            // 2. 启动接收线程，等待仪表回复握手包
             receive()
 
-            // 3. 发送握手包
             socket.getOutputStream().write(HANDSHAKE_PACKET)
             socket.getOutputStream().flush()
 
-            // 4. 等待仪表返回成功的握手包
             if (!negotiated.await(5, TimeUnit.SECONDS)) {
                 throw IOException("小牛仪表未响应握手")
             }
@@ -60,10 +56,9 @@ internal class NiuConnection : AutoCloseable {
                     val size = input.read(buffer)
                     if (size < 0) break
                     
-                    // 简单判断：如果收到 5a a5 开头的包，且包含 06 07，说明握手成功
                     if (size >= 11 && buffer[0] == 0x5a.toByte() && buffer[1] == 0xa5.toByte()) {
                         if (buffer[4] == 0x06.toByte()) {
-                            negotiated.countDown() // 握手成功，放行
+                            negotiated.countDown()
                         }
                     }
                 }
@@ -82,8 +77,9 @@ internal class NiuConnection : AutoCloseable {
             var offset = 0
             frameSequence++
             
-            while (offset < annexB.length) {
-                val chunkSize = Math.min(MAX_DATA_SIZE, annexB.length - offset)
+            // 修复：把 Kotlin 里的 .length 改成了 .size
+            while (offset < annexB.size) {
+                val chunkSize = Math.min(MAX_DATA_SIZE, annexB.size - offset)
                 val packetDataLen = chunkSize + 6
                 
                 val header = ByteBuffer.allocate(8).order(ByteOrder.BIG_ENDIAN)
