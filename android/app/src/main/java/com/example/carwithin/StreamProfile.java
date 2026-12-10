@@ -78,7 +78,7 @@ public record StreamProfile(int width, int height, int fps, int bitrate, int rot
         return new StreamProfile(640,352,30,4194304,0,Scale.FIT,Codec.H264,80,Transport.EASYCONN_BLE_TCP);
     }
     public static StreamProfile niuNx() {
-    return new StreamProfile(800, 480, 30, 4000000, Transport.NIU_NX_TCP);
+    return new StreamProfile(800, 480, 30, 4000000, 0, Scale.FIT, Codec.H264, 80, Transport.NIU_NX_TCP);
 }
     public static StreamProfile kove450R(){
         return thinkerRide(1280, 640);
