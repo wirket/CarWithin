@@ -194,15 +194,19 @@ internal class NiuConnection : AutoCloseable {
         failure?.let { throw it }
         if (closed) throw IOException("小牛会话已停止")
     }
-    private fun fail(e: Exception) {
+        private fun fail(e: Exception) {
         if (!closed) {
-            failure = if (e is IOException) e else IOException("小牛连接异常: ${e.message}", e)
+            failure = if (e is IOException) e else IOException(e.message, e)
             close()
         }
     }
+
     override fun close() {
         closed = true
         negotiated.countDown()
-        try { socket.close() } catch (_: Exception) {}
+        try {
+            socket.close()
+        } catch (_: Exception) {
+        }
     }
 }
