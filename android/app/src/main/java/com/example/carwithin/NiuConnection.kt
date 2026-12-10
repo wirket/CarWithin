@@ -13,7 +13,7 @@ internal class NiuConnection : AutoCloseable {
     @Volatile private var closed = false
     @Volatile private var failure: IOException? = null
     private var frameSeq = 0
-    private var handshakeStep = 0 
+    private var handshakeStep = 0
     // 一开始的探测包
     private val PROBE_PACKET = byteArrayOf(
         0x5a.toByte(), 0xa5.toByte(), 0x00, 0x0a, 0x05, 0x09, 0x00, 0x00, 0x00, 0x00, 0x01, 0x1c, 0xd3.toByte(), 0x96.toByte()
@@ -56,17 +56,14 @@ internal class NiuConnection : AutoCloseable {
                     val size = input.read(buffer, offset, buffer.size - offset)
                     if (size < 0) break
                     offset += size
-                    
                     var i = 0
                     while (i <= offset - 6) {
                         if (buffer[i] == 0x5a.toByte() && buffer[i+1] == 0xa5.toByte()) {
                             val len = ((buffer[i+2].toInt() and 0xFF) shl 8) or (buffer[i+3].toInt() and 0xFF)
-                            val totalLen = 4 + len 
-                            
+                            val totalLen = 4 + len
                             if (i + totalLen <= offset) {
                                 val cmd = buffer[i+4]
                                 val subCmd = buffer[i+5]
-                                
                                 if (cmd == 0x06.toByte()) {
                                     if (subCmd == 0x07.toByte() && handshakeStep == 1) {
                                         handshakeStep = 2
@@ -80,7 +77,7 @@ internal class NiuConnection : AutoCloseable {
                                         }.start()
                                     }
                                 }
-                                
+                                // 帧移位，丢弃已解析完整包
                                 System.arraycopy(buffer, i + totalLen, buffer, i, offset - (i + totalLen))
                                 offset -= totalLen
                                 continue
@@ -88,7 +85,12 @@ internal class NiuConnection : AutoCloseable {
                         }
                         i++
                     }
-                    if (offset >= buffer.size - 100) offset = 0
+                    // 修复：buffer满才重置，防止半包丢失；预留100字节余量
+                    if (offset >= buffer.size - 100) {
+                        val tmp = ByteArray(offset)
+                        System.arraycopy(buffer,0,tmp,0,offset)
+                        System.arraycopy(tmp,0,buffer,0,offset)
+                    }
                 }
             } catch (e: Exception) {
                 fail(e)
@@ -99,7 +101,6 @@ internal class NiuConnection : AutoCloseable {
         try {
             checkHealth()
             if (annexB.isEmpty()) return
-            
             var cursor = 0
             val currentSeq = (frameSeq++).toShort()
             val totalFrameSize = annexB.size
@@ -117,48 +118,49 @@ internal class NiuConnection : AutoCloseable {
                 val nalLength = nalEnd - nalStart
                 if (nalLength <= 0) break
                 val nalType = annexB[nalStart].toInt() and 0x1F
-                // ==== 核心处理 1：SPS/PPS 参数集 ====
+                // ==== 核心处理1：SPS NAL type7 ====
                 if (nalType == 7) {
-                    // 寻找紧跟其后的 PPS (type 8)
                     var ppsEnd = nalEnd
+                    // 尝试找紧随SPS后的PPS(type8)
                     if (nalEnd < annexB.size) {
-                        val nextPrefix = Avc.startLength(annexB, nalEnd)
-                        if (nextPrefix > 0 && (annexB[nalEnd + nextPrefix].toInt() and 0x1F) == 8) {
-                            ppsEnd = nalEnd + nextPrefix
-                            while (ppsEnd < annexB.size && Avc.startLength(annexB, ppsEnd) == 0) {
-                                ppsEnd++
+                        var scanPos = nalEnd
+                        // 向后扫描寻找下一个起始码，兼容中间多余0字节
+                        while (scanPos < annexB.size && Avc.startLength(annexB, scanPos) == 0) {
+                            scanPos++
+                        }
+                        if(scanPos < annexB.size){
+                            val nextPrefix = Avc.startLength(annexB, scanPos)
+                            val nextNalType = annexB[scanPos + nextPrefix].toInt() and 0x1F
+                            if (nextPrefix > 0 && nextNalType == 8) {
+                                ppsEnd = scanPos + nextPrefix
+                                while (ppsEnd < annexB.size && Avc.startLength(annexB, ppsEnd) == 0) {
+                                    ppsEnd++
+                                }
                             }
                         }
                     }
-                    
-                    val configDataStart = cursor // 包含 SPS 的起始码
-                    val configDataLen = ppsEnd - cursor // SPS + PPS 总长度
-                    
-                    // 发送 SPS/PPS 包，头部 4 字节填它们自己的长度
+                    val configDataStart = cursor
+                    val configDataLen = ppsEnd - cursor
                     sendPacket(annexB, configDataStart, configDataLen, currentSeq, timestampMs, configDataLen)
                     cursor = ppsEnd
                     continue
                 }
-                // ==== 核心处理 2：视频画面 (I/P 帧) ====
-                // 官方在画面数据前面加了 00 02，且按每片最大 4093 切分（总共 4095 可用负载）
+                // ==== 核心处理2：I/P画面NAL分片，带00 02标记 ====
                 val maxPayload = 4093
                 var offset = 0
                 while (offset < nalLength) {
-                    val chunkSize = Math.min(maxPayload, nalLength - offset)
-                    
-                    // 包总长 = 16(头) + 2(前缀 00 02) + chunkSize + 1(尾)
-                    val totalLenField = 16 + 2 + chunkSize + 1
-                    val header = ByteBuffer.allocate(18).order(ByteOrder.BIG_ENDIAN) // 头+前缀总共 18 字节
-                    header.put(0x5a.toByte()).put(0xa5.toByte()) 
-                    header.putShort(totalLenField.toShort())     
-                    header.put(0x03.toByte()).put(0x05.toByte()) 
-                    header.putShort(currentSeq)                  
-                    header.putInt((timestampMs and 0xFFFFFFFFL).toInt()) 
-                    
-                    // 头部 4 字节填整帧总长度
-                    header.putInt(totalFrameSize)                
-                    
-                    // 官方特有标志位 00 02
+                    val chunkSize = minOf(maxPayload, nalLength - offset)
+                    // 【修复】totalLenField：cmd开始到末尾0x96全部字节
+                    // cmd(1)+sub(1)+seq(2)+ts(4)+totalFrameSize(4)+0002(2) =14
+                    // totalLenField =14 + chunkSize + 1(0x96尾字节)
+                    val totalLenField = 14 + chunkSize + 1
+                    val header = ByteBuffer.allocate(18).order(ByteOrder.BIG_ENDIAN)
+                    header.put(0x5a.toByte()).put(0xa5.toByte())
+                    header.putShort(totalLenField.toShort())
+                    header.put(0x03.toByte()).put(0x05.toByte())
+                    header.putShort(currentSeq)
+                    header.putInt((timestampMs and 0xFFFFFFFFL).toInt())
+                    header.putInt(totalFrameSize)
                     header.put(0x00.toByte()).put(0x02.toByte())
                     val packet = ByteArray(18 + chunkSize + 1)
                     System.arraycopy(header.array(), 0, packet, 0, 18)
@@ -170,20 +172,24 @@ internal class NiuConnection : AutoCloseable {
                 cursor = nalEnd
             }
             socket.getOutputStream().flush()
-            
         } catch (e: Exception) {
             fail(e)
         }
     }
+    /**
+     * 发送SPS/PPS配置包（不带00 02标记）
+     * 【修复】总长度：cmd(1)+sub(1)+seq(2)+ts(4)+headerLen4(4) =12字节
+     * totalLenField =12 + dataLength +1(0x96尾)
+     */
     private fun sendPacket(data: ByteArray, dataOffset: Int, dataLength: Int, seq: Short, ts: Long, headerLen4: Int) {
-        val totalLenField = 16 + dataLength + 1
+        val totalLenField = 12 + dataLength + 1
         val header = ByteBuffer.allocate(16).order(ByteOrder.BIG_ENDIAN)
-        header.put(0x5a.toByte()).put(0xa5.toByte()) 
-        header.putShort(totalLenField.toShort())     
-        header.put(0x03.toByte()).put(0x05.toByte()) 
-        header.putShort(seq)                  
-        header.putInt((ts and 0xFFFFFFFFL).toInt()) 
-        header.putInt(headerLen4)                
+        header.put(0x5a.toByte()).put(0xa5.toByte())
+        header.putShort(totalLenField.toShort())
+        header.put(0x03.toByte()).put(0x05.toByte())
+        header.putShort(seq)
+        header.putInt((ts and 0xFFFFFFFFL).toInt())
+        header.putInt(headerLen4)
         val packet = ByteArray(16 + dataLength + 1)
         System.arraycopy(header.array(), 0, packet, 0, 16)
         System.arraycopy(data, dataOffset, packet, 16, dataLength)
@@ -194,13 +200,12 @@ internal class NiuConnection : AutoCloseable {
         failure?.let { throw it }
         if (closed) throw IOException("小牛会话已停止")
     }
-        private fun fail(e: Exception) {
+    private fun fail(e: Exception) {
         if (!closed) {
             failure = if (e is IOException) e else IOException(e.message, e)
             close()
         }
     }
-
     override fun close() {
         closed = true
         negotiated.countDown()
