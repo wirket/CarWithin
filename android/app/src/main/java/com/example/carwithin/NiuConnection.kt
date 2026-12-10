@@ -35,10 +35,8 @@ internal class NiuConnection : AutoCloseable {
             sendHandshake()
             handshakeStep = 1
 
-            // 等待 06 09 包
-            if (!negotiated.await(10, TimeUnit.SECONDS)) {
-                throw IOException("小牛仪表未响应完全握手")
-            }
+            // 只等 2 秒，不管有没有收到 06 09 许可，都强行放行发视频
+            negotiated.await(2, TimeUnit.SECONDS)
         } catch (e: Exception) {
             fail(e)
             throw e
@@ -79,16 +77,13 @@ internal class NiuConnection : AutoCloseable {
                                             try {
                                                 Thread.sleep(200)
                                                 sendHandshake()
+                                                // 第二次发完后，直接强行放行，不报错
+                                                negotiated.countDown()
                                             } catch (_: Exception) {}
                                         }.start()
-                                    } else if (subCmd == 0x09.toByte() && handshakeStep == 2) {
-                                        // 收到仪表的 06 09 许可包
-                                        handshakeStep = 3
-                                        negotiated.countDown()
                                     }
                                 }
                                 
-                                // 移除已处理的数据
                                 System.arraycopy(buffer, i + totalLen, buffer, i, offset - (i + totalLen))
                                 offset -= totalLen
                                 continue
@@ -108,20 +103,20 @@ internal class NiuConnection : AutoCloseable {
         try {
             checkHealth()
             
-            // 根据抓包，每包最大数据约 4096 字节
+            // 每块数据最大 4096 字节，保证切包正确
             val MAX_DATA_SIZE = 4096 
             var offset = 0
             val currentSeq = (frameSeq++).toShort()
 
             while (offset < annexB.size) {
                 val chunkSize = Math.min(MAX_DATA_SIZE, annexB.size - offset)
-                // 包长 = Cmd(2) + Seq(2) + Timestamp(4) + Len(4) + 数据
+                // 包总长 = Cmd(2) + Seq(2) + Timestamp(4) + Len(4) + Data
                 val totalLen = 12 + chunkSize
 
-                // 关键修复：构建 16 字节的完整头部
+                // 构建 16 字节的完整头部
                 val header = ByteBuffer.allocate(16).order(ByteOrder.BIG_ENDIAN)
                 header.put(0x5a.toByte()).put(0xa5.toByte()) // 魔数
-                header.putShort(totalLen.toShort())          // 长度
+                header.putShort(totalLen.toShort())          // 总长度
                 header.put(0x03.toByte()).put(0x05.toByte()) // 视频指令
                 header.putShort(currentSeq)                  // 帧序号 (2字节)
                 header.putInt((timestampMs and 0xFFFFFFFFL).toInt()) // 时间戳 (4字节)
