@@ -35,7 +35,7 @@ internal class NiuConnection : AutoCloseable {
             sendHandshake()
             handshakeStep = 1
 
-            // 只等 2 秒，不管有没有收到仪表的许可，都强行放行发视频
+            // 等待最多 2 秒接收仪表的 06 09 许可，如果没有也强行放行
             negotiated.await(2, TimeUnit.SECONDS)
         } catch (e: Exception) {
             fail(e)
@@ -101,27 +101,34 @@ internal class NiuConnection : AutoCloseable {
         try {
             checkHealth()
             
-            // 不再切包，直接把整个 H.264 帧作为一个大包发送
+            // 抓包发现每包最大数据量为 4095（加上16字节头和1字节尾巴正好 4112）
+            val MAX_DATA_SIZE = 4095 
+            var offset = 0
             val currentSeq = (frameSeq++).toShort()
             val totalFrameSize = annexB.size
-            
-            // 包总长 = 16字节头部 + 数据长度
-            val totalLenField = 16 + annexB.size
 
-            val header = ByteBuffer.allocate(16).order(ByteOrder.BIG_ENDIAN)
-            header.put(0x5a.toByte()).put(0xa5.toByte()) // 魔数 5a a5
-            header.putShort(totalLenField.toShort())     // 包长度
-            header.put(0x03.toByte()).put(0x05.toByte()) // 视频指令
-            header.putShort(currentSeq)                  // 帧序号
-            header.putInt((timestampMs and 0xFFFFFFFFL).toInt()) // 时间戳
-            header.putInt(totalFrameSize)                // 整帧大小
+            while (offset < annexB.size) {
+                val chunkSize = Math.min(MAX_DATA_SIZE, annexB.size - offset)
+                
+                // 长度 = 16(头) + chunkSize(数据) + 1(尾 0x96)
+                val totalLenField = 16 + chunkSize + 1
 
-            val packet = ByteArray(16 + annexB.size + 1)
-            System.arraycopy(header.array(), 0, packet, 0, 16)
-            System.arraycopy(annexB, 0, packet, 16, annexB.size)
-            packet[packet.size - 1] = 0x96.toByte() // 包尾 96
+                val header = ByteBuffer.allocate(16).order(ByteOrder.BIG_ENDIAN)
+                header.put(0x5a.toByte()).put(0xa5.toByte()) // 魔数 5a a5
+                header.putShort(totalLenField.toShort())     // 包长度
+                header.put(0x03.toByte()).put(0x05.toByte()) // 视频指令
+                header.putShort(currentSeq)                  // 帧序号
+                header.putInt((timestampMs and 0xFFFFFFFFL).toInt()) // 时间戳
+                header.putInt(totalFrameSize)                // 整帧大小
 
-            socket.getOutputStream().write(packet)
+                val packet = ByteArray(16 + chunkSize + 1)
+                System.arraycopy(header.array(), 0, packet, 0, 16)
+                System.arraycopy(annexB, offset, packet, 16, chunkSize)
+                packet[packet.size - 1] = 0x96.toByte() // 包尾
+
+                socket.getOutputStream().write(packet)
+                offset += chunkSize
+            }
             socket.getOutputStream().flush()
             
         } catch (e: Exception) {
