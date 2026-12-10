@@ -59,6 +59,7 @@ public final class MirrorSession {
     private volatile TailingConnection tailing;
     private volatile YunmoConnection yunmo;
     private volatile Kove450RRConnection kove450RR;
+    private volatile NiuConnection niu;
     private volatile ThinkerRideConnection thinkerRide;
     private volatile ShouquConnection shouqu;
 
@@ -81,6 +82,8 @@ public final class MirrorSession {
         if(shouquSession!=null)shouquSession.close();
         Kove450RRConnection koveSession = kove450RR;
         if (koveSession != null) koveSession.close();
+        NiuConnection niuSession = niu;
+        if (niuSession != null) niuSession.close();
         ThinkerRideConnection thinkerSession = thinkerRide;
         if (thinkerSession != null) thinkerSession.close();
         YunmoConnection yunmoSession = yunmo;
@@ -118,6 +121,8 @@ public final class MirrorSession {
         ShouquConnection sq = profile.transport()==StreamProfile.Transport.SHOUQU_SQ_TCP && route!=null
             ? new ShouquConnection(context,route,profile) : null;
         shouqu=sq;
+        NiuConnection niux = profile.transport()==StreamProfile.Transport.NIU_NX_TCP && route!=null ? new NiuConnection() : null;
+niu = niux;
         boolean tcp = zeeho || kove != null || thinker != null || sq != null;
         kove450RR = kove;
         thinkerRide = thinker;
@@ -142,7 +147,11 @@ public final class MirrorSession {
                 listener.stats(koveHard?"正在协商凯越 800X 硬汉，请在仪表按 ESC":"正在协商凯越 450RR 曼岛Ⅱ H.264…");
                 kove.start(route);
                 listener.stats("凯越仪表已协商 "+width+"×"+height+"，等待画面");
-            } else if(pxc!=null) {
+                } else if(niux!=null) {
+                listener.stats("正在协商小牛 NX 风速 Pro…");
+                niux.start(route);
+                listener.stats("小牛仪表已协商 "+width+"×"+height+"，等待画面");
+            } else if(niux!=null) {
                 pxc.start();
                 width=pxc.mediaWidth();height=pxc.mediaHeight();
                 listener.stats((profile.easyConn()?"EasyConn":"极核")+" 仪表已协商 "+width+"×"+height+"，等待画面");
@@ -281,6 +290,11 @@ public final class MirrorSession {
                     long timestamp=Math.max(0,(info.presentationTimeUs-firstPts)/1000);
                     if(saved!=null)saved.write(data);
                     long sendStartedNs=SystemClock.elapsedRealtimeNanos();
+                    if(niux!=null) {
+                    niux.send(data,timestamp);
+                    packets[0]++;
+                    bytes[0]+=data.length;
+                    } else if(kove!=null) {
                     if(kove!=null) {
                         kove.send(data,timestamp);
                         packets[0]++;
@@ -372,6 +386,7 @@ public final class MirrorSession {
         finally {
             if(sq!=null){sq.close();shouqu=null;}
             if(kove!=null){kove.close();kove450RR=null;}
+            if(niux!=null){niux.close();niu=null;}
             if (thinker != null) {
                 thinker.close();
                 thinkerRide = null;
