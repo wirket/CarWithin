@@ -122,8 +122,8 @@ public final class MirrorSession {
             ? new ShouquConnection(context,route,profile) : null;
         shouqu=sq;
         NiuConnection niux = profile.transport()==StreamProfile.Transport.NIU_NX_TCP && route!=null ? new NiuConnection() : null;
-niu = niux;
-        boolean tcp = zeeho || kove != null || thinker != null || sq != null;
+        niu = niux;
+        boolean tcp = zeeho || kove != null || thinker != null || sq != null || niux != null;
         kove450RR = kove;
         thinkerRide = thinker;
         tailing=pxc;
@@ -151,12 +151,11 @@ niu = niux;
                 listener.stats("正在协商小牛 NX 风速 Pro…");
                 niux.start(route);
                 listener.stats("小牛仪表已协商 "+width+"×"+height+"，等待画面");
-} else if(pxc!=null) {
-    pxc.start();
-    width=pxc.mediaWidth();height=pxc.mediaHeight();
-    listener.stats((profile.easyConn()?"EasyConn":"极核")+" 仪表已协商 "+width+"×"+height+"，等待画面");
-}
-else if(!self) {
+            } else if(pxc!=null) {
+                pxc.start();
+                width=pxc.mediaWidth();height=pxc.mediaHeight();
+                listener.stats((profile.easyConn()?"EasyConn":"极核")+" 仪表已协商 "+width+"×"+height+"，等待画面");
+            } else if(!self) {
                 video=socket(5012);control=socket(5013);
                 listener.log("UDP 已绑定 "+route.local().getHostAddress()+":5012/5013 → "+route.remote().getHostAddress()+
                     (route.network()==null?"（P2P 本地地址绑定）":"（P2P Network 绑定）"));
@@ -290,12 +289,12 @@ else if(!self) {
                     long timestamp=Math.max(0,(info.presentationTimeUs-firstPts)/1000);
                     if(saved!=null)saved.write(data);
                     long sendStartedNs=SystemClock.elapsedRealtimeNanos();
+                    
                     if(niux!=null) {
-                    niux.send(data,timestamp);
-                    packets[0]++;
-                    bytes[0]+=data.length;
+                        niux.send(data,timestamp);
+                        packets[0]++;
+                        bytes[0]+=data.length;
                     } else if(kove!=null) {
-                    if(kove!=null) {
                         kove.send(data,timestamp);
                         packets[0]++;
                         bytes[0]+=data.length;
