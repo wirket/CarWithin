@@ -14,8 +14,8 @@ internal class NiuConnection : AutoCloseable {
     private val negotiated = CountDownLatch(1)
     @Volatile private var closed = false
     @Volatile private var failure: IOException? = null
-    private var frameSeq = 1
-    private var handshakeStep = 0 // 0: 初始, 1: 已发第一次, 2: 已发第二次, 3: 收到允许
+    private var frameSeq = 0
+    private var handshakeStep = 0 
 
     private val HANDSHAKE_PACKET = byteArrayOf(
         0x5a.toByte(), 0xa5.toByte(), 0x00, 0x06, 0x05, 0x07, 0x00, 0x34, 0x68, 0x96.toByte()
@@ -35,7 +35,7 @@ internal class NiuConnection : AutoCloseable {
             sendHandshake()
             handshakeStep = 1
 
-            // 等待仪表下发允许发送视频流的指令 (06 09)
+            // 等待 06 09 包
             if (!negotiated.await(10, TimeUnit.SECONDS)) {
                 throw IOException("小牛仪表未响应完全握手")
             }
@@ -65,20 +65,24 @@ internal class NiuConnection : AutoCloseable {
                     while (i <= offset - 5) {
                         if (buffer[i] == 0x5a.toByte() && buffer[i+1] == 0xa5.toByte()) {
                             val len = ((buffer[i+2].toInt() and 0xFF) shl 8) or (buffer[i+3].toInt() and 0xFF)
-                            val totalLen = 4 + len // 2 magic + 2 len + payload
+                            val totalLen = 4 + len 
                             
                             if (i + totalLen <= offset) {
                                 val cmd = buffer[i+4]
                                 val subCmd = buffer[i+5]
                                 
-                                // 解析命令
                                 if (cmd == 0x06.toByte()) {
                                     if (subCmd == 0x07.toByte() && handshakeStep == 1) {
-                                        // 收到第一次回应，发第二次握手
-                                        sendHandshake()
+                                        // 收到第一次回应，延迟 200ms 发第二次握手
                                         handshakeStep = 2
+                                        Thread {
+                                            try {
+                                                Thread.sleep(200)
+                                                sendHandshake()
+                                            } catch (_: Exception) {}
+                                        }.start()
                                     } else if (subCmd == 0x09.toByte() && handshakeStep == 2) {
-                                        // 收到仪表的许可包，握手彻底完成
+                                        // 收到仪表的 06 09 许可包
                                         handshakeStep = 3
                                         negotiated.countDown()
                                     }
@@ -104,25 +108,28 @@ internal class NiuConnection : AutoCloseable {
         try {
             checkHealth()
             
-            // 小牛协议规定包的最大长度，我们切分发送
-            val MAX_DATA_SIZE = 1400 
+            // 根据抓包，每包最大数据约 4096 字节
+            val MAX_DATA_SIZE = 4096 
             var offset = 0
-            
+            val currentSeq = (frameSeq++).toShort()
+
             while (offset < annexB.size) {
                 val chunkSize = Math.min(MAX_DATA_SIZE, annexB.size - offset)
-                val packetDataLen = chunkSize + 6
-                
-                val header = ByteBuffer.allocate(8).order(ByteOrder.BIG_ENDIAN)
-                header.put(0x5a.toByte()).put(0xa5.toByte())
-                header.putShort(packetDataLen.toShort())
-                header.put(0x03.toByte()).put(0x05.toByte())
-                
-                // 使用真实的系统时间戳低位，替换掉瞎猜的序列号
-                header.putInt((timestampMs and 0xFFFFFFFFL).toInt())
+                // 包长 = Cmd(2) + Seq(2) + Timestamp(4) + Len(4) + 数据
+                val totalLen = 12 + chunkSize
 
-                val packet = ByteArray(8 + chunkSize + 1)
-                System.arraycopy(header.array(), 0, packet, 0, 8)
-                System.arraycopy(annexB, offset, packet, 8, chunkSize)
+                // 关键修复：构建 16 字节的完整头部
+                val header = ByteBuffer.allocate(16).order(ByteOrder.BIG_ENDIAN)
+                header.put(0x5a.toByte()).put(0xa5.toByte()) // 魔数
+                header.putShort(totalLen.toShort())          // 长度
+                header.put(0x03.toByte()).put(0x05.toByte()) // 视频指令
+                header.putShort(currentSeq)                  // 帧序号 (2字节)
+                header.putInt((timestampMs and 0xFFFFFFFFL).toInt()) // 时间戳 (4字节)
+                header.putInt(chunkSize)                     // 当前数据块长度 (4字节)
+
+                val packet = ByteArray(16 + chunkSize + 1)
+                System.arraycopy(header.array(), 0, packet, 0, 16)
+                System.arraycopy(annexB, offset, packet, 16, chunkSize)
                 packet[packet.size - 1] = 0x96.toByte() // 包尾
 
                 socket.getOutputStream().write(packet)
