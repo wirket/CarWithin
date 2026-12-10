@@ -147,16 +147,16 @@ niu = niux;
                 listener.stats(koveHard?"正在协商凯越 800X 硬汉，请在仪表按 ESC":"正在协商凯越 450RR 曼岛Ⅱ H.264…");
                 kove.start(route);
                 listener.stats("凯越仪表已协商 "+width+"×"+height+"，等待画面");
-                } else if(niux!=null) {
+            } else if(niux!=null) {
                 listener.stats("正在协商小牛 NX 风速 Pro…");
                 niux.start(route);
                 listener.stats("小牛仪表已协商 "+width+"×"+height+"，等待画面");
-            } else if(niux!=null) {
-                pxc.start();
-                width=pxc.mediaWidth();height=pxc.mediaHeight();
-                listener.stats((profile.easyConn()?"EasyConn":"极核")+" 仪表已协商 "+width+"×"+height+"，等待画面");
-            }
-            else if(!self) {
+} else if(pxc!=null) {
+    pxc.start();
+    width=pxc.mediaWidth();height=pxc.mediaHeight();
+    listener.stats((profile.easyConn()?"EasyConn":"极核")+" 仪表已协商 "+width+"×"+height+"，等待画面");
+}
+else if(!self) {
                 video=socket(5012);control=socket(5013);
                 listener.log("UDP 已绑定 "+route.local().getHostAddress()+":5012/5013 → "+route.remote().getHostAddress()+
                     (route.network()==null?"（P2P 本地地址绑定）":"（P2P Network 绑定）"));
