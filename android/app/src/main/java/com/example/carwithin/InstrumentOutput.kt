@@ -27,7 +27,7 @@ internal enum class InstrumentModel(val title: String, val profile: StreamProfil
     KOVE_450RR_MAN_ISLAND_2("凯越 450RR 曼岛Ⅱ H.264（实验）", StreamProfile.kove450RR()),
     KOVE_800X_HARD("凯越 800X 硬汉（实验）", StreamProfile.kove800XHard()),
     MORINI_XCAPE_1200("摩托莫里尼 X-Cape 1200（实验）", StreamProfile.moriniXCape1200()),
-    NIU_NX_PRO("小牛 NX 风速 Pro（实验）", StreamProfile.easyConn(800, 480, 30, 4000000)),
+    NIU_NX_PRO("小牛 NX 风速 Pro（实验）", StreamProfile.niuNx()),
     HONDA_NS150LA("新大洲本田 NS150LA（实验）", StreamProfile.easyConn(896,768,30,4000000,StreamProfile.Transport.NS150LA_TCP)),
     HONDA_NS150GX("本田 NS150GX（25 款，实验）", StreamProfile.easyConn(1600,700,30,4000000,StreamProfile.Transport.NS150GX_TCP)),
     HONDA_NS125LA("本田 NS125LA 5 寸 TFT（实验）", StreamProfile.easyConn(800,480,24,4194304,StreamProfile.Transport.NS125LA_TCP)),
