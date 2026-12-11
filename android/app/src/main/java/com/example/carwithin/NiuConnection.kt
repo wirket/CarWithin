@@ -135,6 +135,10 @@ internal class NiuConnection : AutoCloseable {
                 val nalLength = nalEnd - nalStart
                 if (nalLength <= 0) break
                 val nalType = annexB[nalStart].toInt() and 0x1F
+                if (nalType == 9) {
+                cursor = nalEnd
+                continue
+                }
 
                 if (nalType == 7) {
                     var ppsEnd = nalEnd
