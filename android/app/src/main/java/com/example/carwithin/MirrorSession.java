@@ -175,8 +175,7 @@ public final class MirrorSession {
             format.setInteger(MediaFormat.KEY_PROFILE, kove == null ? MediaCodecInfo.CodecProfileLevel.AVCProfileBaseline : MediaCodecInfo.CodecProfileLevel.AVCProfileMain);
             }
 
-int level=StreamProfile.avcLevel(width,height,profile.fps());
-format.setInteger(MediaFormat.KEY_LEVEL,level==30?MediaCodecInfo.CodecProfileLevel.AVCLevel3:level==31?MediaCodecInfo.CodecProfileLevel.AVCLevel31:MediaCodecInfo.CodecProfileLevel.AVCLevel4);
+            format.setInteger(MediaFormat.KEY_LEVEL, MediaCodecInfo.CodecProfileLevel.AVCLevel22);
 String name=new MediaCodecList(MediaCodecList.REGULAR_CODECS).findEncoderForFormat(format);
 try {
     if(name==null)throw new IllegalStateException("没有Surface H.264编码器");
@@ -291,7 +290,7 @@ try {
                     if(key && (!Avc.hasNal(data,7)||!Avc.hasNal(data,8)))throw new IllegalStateException("关键帧缺少 SPS/PPS");
                     if (thinker != null && firstPts < 0 && !key) continue;
                     if(firstPts<0)firstPts=info.presentationTimeUs;
-                    long timestamp=Math.max(0,(info.presentationTimeUs-firstPts)/1000);
+                    long timestamp = 10000 + Math.max(0, (info.presentationTimeUs - firstPts) / 1000);
                     if(saved!=null)saved.write(data);
                     long sendStartedNs=SystemClock.elapsedRealtimeNanos();
                     
