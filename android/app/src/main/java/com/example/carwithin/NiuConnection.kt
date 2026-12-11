@@ -15,7 +15,7 @@ internal class NiuConnection : AutoCloseable {
     private val negotiated = CountDownLatch(1)
     @Volatile private var closed = false
     @Volatile private var failure: IOException? = null
-    private var frameSeq = 0
+    private var gopSeq = 0
     private var handshakeStep = 0
 
     private val PROBE_PACKET = byteArrayOf(
@@ -117,9 +117,10 @@ internal class NiuConnection : AutoCloseable {
 
             var cursor = 0
             // 只取seq，帧处理完再自增，帧内所有分片/SPS‑PPS共用同一个seq
-            val currentSeq = frameSeq.toShort()
+            if (Avc.hasNal(annexB, 5)) gopSeq = 0 else gopSeq++
+            val seq16 = (((gopSeq and 0xFF) shl 8) or 0x6b).toShort()
             val totalFrameSize = annexB.size
-            Log.d("NiuConnection","currentSeq=$currentSeq totalFrameSize=$totalFrameSize")
+            Log.d("NiuConnection","gopSeq=$gopSeq totalFrameSize=$totalFrameSize")
 
             while (cursor < annexB.size) {
                 val prefix = Avc.startLength(annexB, cursor)
@@ -160,7 +161,7 @@ internal class NiuConnection : AutoCloseable {
                     }
                     val configDataStart = cursor
                     val configDataLen = ppsEnd - cursor
-                    sendPacket(annexB, configDataStart, configDataLen, currentSeq, timestampMs, configDataLen)
+                    sendPacket(annexB, configDataStart, configDataLen, seq16, timestampMs, configDataLen)
                     cursor = ppsEnd
                     continue
                 }
@@ -176,7 +177,7 @@ internal class NiuConnection : AutoCloseable {
                     header.put(0x5a.toByte()).put(0xa5.toByte())
                     header.putShort(totalLenField.toShort())
                     header.put(0x03.toByte()).put(0x05.toByte())
-                    header.putShort(currentSeq)
+                    header.putShort(seq16)
                     header.putInt((timestampMs and 0xFFFFFFFFL).toInt())
                     header.putInt(totalFrameSize)
                     header.put(0x00.toByte()).put(0x02.toByte())
@@ -191,9 +192,7 @@ internal class NiuConnection : AutoCloseable {
                 cursor = nalEnd
             }
             socket.getOutputStream().flush()
-            // ✅整帧全部发包完成，才递增序列号
-            frameSeq++
-            Log.d("NiuConnection","frame complete, next frameSeq=${frameSeq}")
+            Log.d("NiuConnection","frame complete, gopSeq=${gopSeq}")
 
         } catch (e: Exception) {
             Log.e("NiuConnection","send exception", e)
