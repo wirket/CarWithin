@@ -170,12 +170,11 @@ public final class MirrorSession {
             if(Build.VERSION.SDK_INT>=29) format.setInteger(MediaFormat.KEY_MAX_B_FRAMES,0);
 
             if (niux != null) {
-            format.setInteger(MediaFormat.KEY_PROFILE, MediaCodecInfo.CodecProfileLevel.AVCProfileHigh);
+                format.setInteger(MediaFormat.KEY_PROFILE, MediaCodecInfo.CodecProfileLevel.AVCProfileHigh);
+                format.setInteger(MediaFormat.KEY_LEVEL, MediaCodecInfo.CodecProfileLevel.AVCLevel3);
             } else {
-            format.setInteger(MediaFormat.KEY_PROFILE, kove == null ? MediaCodecInfo.CodecProfileLevel.AVCProfileBaseline : MediaCodecInfo.CodecProfileLevel.AVCProfileMain);
+                format.setInteger(MediaFormat.KEY_PROFILE, kove == null ? MediaCodecInfo.CodecProfileLevel.AVCProfileBaseline : MediaCodecInfo.CodecProfileLevel.AVCProfileMain);
             }
-
-            format.setInteger(MediaFormat.KEY_LEVEL, MediaCodecInfo.CodecProfileLevel.AVCLevel22);
 String name=new MediaCodecList(MediaCodecList.REGULAR_CODECS).findEncoderForFormat(format);
 try {
     if(name==null)throw new IllegalStateException("没有Surface H.264编码器");
