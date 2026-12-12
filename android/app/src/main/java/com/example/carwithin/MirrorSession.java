@@ -170,13 +170,14 @@ public final class MirrorSession {
             if(Build.VERSION.SDK_INT>=29) format.setInteger(MediaFormat.KEY_MAX_B_FRAMES,0);
 
             if (niux != null) {
-                // 降维打击：把 High 改成 Baseline，极大减轻仪表解码压力
-                format.setInteger(MediaFormat.KEY_PROFILE, MediaCodecInfo.CodecProfileLevel.AVCProfileBaseline);
-                format.setInteger(MediaFormat.KEY_LEVEL, MediaCodecInfo.CodecProfileLevel.AVCLevel3);
-            } else {
-                format.setInteger(MediaFormat.KEY_PROFILE, kove == null ? MediaCodecInfo.CodecProfileLevel.AVCProfileBaseline : MediaCodecInfo.CodecProfileLevel.AVCProfileMain);
-            }
-// --- 小牛专属：降维打击，强制使用软件编码器 ---
+    // 按照小牛官方协议，强制设为 High Profile 和 Level 2.2
+    format.setInteger(MediaFormat.KEY_PROFILE, MediaCodecInfo.CodecProfileLevel.AVCProfileHigh);
+    format.setInteger(MediaFormat.KEY_LEVEL, MediaCodecInfo.CodecProfileLevel.AVCLevel22);
+} else {
+    format.setInteger(MediaFormat.KEY_PROFILE, kove == null ? MediaCodecInfo.CodecProfileLevel.AVCProfileBaseline : MediaCodecInfo.CodecProfileLevel.AVCProfileMain);
+}
+
+// --- 小牛专属：强制使用软件编码器，输出最标准的流 ---
 String name = null;
 if (niux != null) {
     MediaCodecList list = new MediaCodecList(MediaCodecList.ALL_CODECS);
