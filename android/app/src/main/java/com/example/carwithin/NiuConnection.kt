@@ -162,11 +162,8 @@ internal class NiuConnection : AutoCloseable {
                     header.put(0x03.toByte()).put(0x05.toByte())
                     header.putShort(seq16)
                     
-                    val tsInt = (timestampMs and 0xFFFFFFFFL).toInt()
-                    header.put((tsInt and 0xFF).toByte())
-                    header.put(((tsInt shr 8) and 0xFF).toByte())
-                    header.put(((tsInt shr 16) and 0xFF).toByte())
-                    header.put(((tsInt shr 24) and 0xFF).toByte())
+                    val sessionId = ((timestampMs and 0xFFFFFFFFL) or (System.currentTimeMillis() and 0xFFFFFFFFL)).toInt()
+                    header.putInt(sessionId)
                     
                     header.putInt(totalFrameSize)
                     
@@ -209,11 +206,8 @@ internal class NiuConnection : AutoCloseable {
         header.put(0x03.toByte()).put(0x05.toByte())
         header.putShort(seq)
         
-        val tsInt = (ts and 0xFFFFFFFFL).toInt()
-        header.put((tsInt and 0xFF).toByte())
-        header.put(((tsInt shr 8) and 0xFF).toByte())
-        header.put(((tsInt shr 16) and 0xFF).toByte())
-        header.put(((tsInt shr 24) and 0xFF).toByte())
+        val sessionId = ((ts and 0xFFFFFFFFL) or (System.currentTimeMillis() and 0xFFFFFFFFL)).toInt()
+        header.putInt(sessionId)
         
         header.putInt(headerLen4)
         
