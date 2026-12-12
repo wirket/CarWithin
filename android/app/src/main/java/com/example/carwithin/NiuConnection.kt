@@ -106,7 +106,7 @@ internal class NiuConnection : AutoCloseable {
     }
 
     // ② 这是全新的 send 方法，直接暴力切片
-    fun send(annexB: ByteArray, timestampMs: Long) {
+    fun send(annexB: ByteArray, timestampMs: Long, spsLevel: Int) {
         try {
             checkHealth()
             if (annexB.isEmpty()) {
@@ -116,7 +116,7 @@ internal class NiuConnection : AutoCloseable {
             Log.d("NiuConnection","send annexB.size=${annexB.size}")
 
             // 1. 修补 SPS level_idc 为 22（2.2级别）
-            val data = patchSpsLevel(annexB, 22)
+            val data = patchSpsLevel(annexB, spsLevel)
 
             // 2. 整个数据按 4096 字节分片
             val maximumFragment = 4096
