@@ -27,6 +27,8 @@ import java.util.concurrent.Executors
 
 internal val carLifeFrameRates = listOf(20, 30, 60)
 private const val DEFAULT_CARLIFE_FPS = 60
+internal val niuFrameRates = listOf(13, 15, 20, 30, 60)
+internal val niuBitratesMbps = listOf(2, 3, 4, 5, 6)
 
 internal enum class CarLifeResolutionMode(val title: String, val note: String) {
     INSTRUMENT_PROPORTIONAL("车机等比高清", "默认·按当前仪表比例放大"),
@@ -104,6 +106,8 @@ internal data class ProjectionState(
     val outputRunning: Boolean = false,
     val testPattern: Boolean = false,
     val fps: Int = DEFAULT_CARLIFE_FPS,
+    val niuFps: Int = 13,
+    val niuBitrateMbps: Int = 4,
     val resolutionMode: CarLifeResolutionMode = DEFAULT_CARLIFE_RESOLUTION_MODE,
     val resolvedCanvasWidth: Int = InstrumentOutput.WIDTH,
     val resolvedCanvasHeight: Int = InstrumentOutput.HEIGHT,
@@ -292,6 +296,8 @@ class ProjectionService : Service() {
         val (canvasW, canvasH) = resolveCarLifeCanvas(savedResMode, initialModel, phoneW, phoneH)
         mutableState.update {
             it.copy(fps = settings.getInt("fps", DEFAULT_CARLIFE_FPS).takeIf { fps -> fps in carLifeFrameRates } ?: DEFAULT_CARLIFE_FPS,
+                niuFps = settings.getInt("niu_fps", 13).takeIf { it in niuFrameRates } ?: 13,
+                niuBitrateMbps = settings.getInt("niu_bitrate", 4).takeIf { it in niuBitratesMbps } ?: 4,
                 resolutionMode = savedResMode,
                 resolvedCanvasWidth = canvasW,
                 resolvedCanvasHeight = canvasH,
@@ -560,6 +566,17 @@ class ProjectionService : Service() {
         mutableState.update { it.copy(fps = fps) }
         settings.edit().putInt("fps", fps).apply()
     }
+    internal fun selectNiuFps(fps: Int) {
+    if (source != null || output != null || fps !in niuFrameRates) return
+    mutableState.update { it.copy(niuFps = fps) }
+    settings.edit().putInt("niu_fps", fps).apply()
+}
+
+    internal fun selectNiuBitrate(mbps: Int) {
+    if (source != null || output != null || mbps !in niuBitratesMbps) return
+    mutableState.update { it.copy(niuBitrateMbps = mbps) }
+    settings.edit().putInt("niu_bitrate", mbps).apply()
+}
 
     internal fun selectResolutionMode(mode: CarLifeResolutionMode) {
         if (source != null || output != null) return
@@ -772,10 +789,14 @@ class ProjectionService : Service() {
         } else null
         keepRunning()
         lateinit var session: InstrumentOutput
-        val profile = if (model == InstrumentModel.NINEBOT_FIVE) {
-            StreamProfile(preset.width(), preset.height(), settings.fps.coerceAtMost(30),
-                preset.bitrate(), 0, StreamProfile.Scale.FIT)
-        } else preset
+        val profile = when {
+    model == InstrumentModel.NINEBOT_FIVE ->
+        StreamProfile(preset.width(), preset.height(), settings.fps.coerceAtMost(30),
+            preset.bitrate(), 0, StreamProfile.Scale.FIT)
+    model == InstrumentModel.NIU_NX_PRO ->
+        StreamProfile.niuNx(settings.niuFps, settings.niuBitrateMbps * 1_000_000)
+    else -> preset
+        }
         var failed: String? = null
         session = InstrumentOutput(
             this, target, profile, if (testPattern) null else preview, displayArea(model),
