@@ -175,13 +175,40 @@ public final class MirrorSession {
             } else {
                 format.setInteger(MediaFormat.KEY_PROFILE, kove == null ? MediaCodecInfo.CodecProfileLevel.AVCProfileBaseline : MediaCodecInfo.CodecProfileLevel.AVCProfileMain);
             }
-String name=new MediaCodecList(MediaCodecList.REGULAR_CODECS).findEncoderForFormat(format);
+// --- 小牛专属：降维打击，强制使用软件编码器 ---
+String name = null;
+if (niux != null) {
+    MediaCodecList list = new MediaCodecList(MediaCodecList.ALL_CODECS);
+    for (MediaCodecInfo info : list.getCodecInfos()) {
+        if (!info.isEncoder()) continue;
+        String n = info.getName();
+        if (n.equals("c2.android.avc.encoder") || n.equals("OMX.google.h264.encoder")) {
+            name = n;
+            break;
+        }
+    }
+    if (name != null) {
+        // 软件编码器不支持 Surface 输入，改用 YUV
+        format.setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420Flexible);
+    }
+}
+
+if (name == null) {
+    name = new MediaCodecList(MediaCodecList.REGULAR_CODECS).findEncoderForFormat(format);
+}
+
 try {
     if(name==null)throw new IllegalStateException("没有Surface H.264编码器");
-                codec=MediaCodec.createByCodecName(name);codec.configure(format,null,null,MediaCodec.CONFIGURE_FLAG_ENCODE);
-                gpu=new GpuEncoderSurface(codec.createInputSurface(),width,height);codec.start();
-                listener.log("输入路径：OpenGL → 编码器Surface（省去CPU RGB→YUV，来源仍为Bitmap）");
-            } catch(Exception e) {
+    codec=MediaCodec.createByCodecName(name);codec.configure(format,null,null,MediaCodec.CONFIGURE_FLAG_ENCODE);
+    
+    // 核心判断：如果是软件编码器（YUV格式），就不创建 GPU Surface 了，让代码走 CPU 转换
+    if (format.getInteger(MediaFormat.KEY_COLOR_FORMAT) == MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface) {
+        gpu=new GpuEncoderSurface(codec.createInputSurface(),width,height);
+    }
+    
+    codec.start();
+    listener.log("输入路径：" + (gpu != null ? "OpenGL → 硬件编码器Surface" : "YUV420Flexible → 软件编码器"));
+} catch(Exception e) {
                 if(gpu!=null){gpu.close();gpu=null;}
                 if(codec!=null){codec.release();codec=null;}
                 listener.log("Surface初始化不可用，回退原YUV输入："+e.getMessage());
