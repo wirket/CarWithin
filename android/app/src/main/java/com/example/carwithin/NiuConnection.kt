@@ -1,5 +1,4 @@
 package com.example.carwithin
-
 import android.util.Log
 import java.io.DataInputStream
 import java.io.IOException
@@ -9,21 +8,20 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
-
 internal class NiuConnection : AutoCloseable {
     private val socket = Socket()
     private val negotiated = CountDownLatch(1)
     @Volatile private var closed = false
     @Volatile private var failure: IOException? = null
     private var handshakeStep = 0
-
+    // 👇 新增的字段：逐片发送间隔(ms)，防止冲爆仪表缓冲
+    private var fragmentDelayMs = 3
     private val PROBE_PACKET = byteArrayOf(
         0x5a.toByte(), 0xa5.toByte(), 0x00, 0x0a, 0x05, 0x09, 0x00, 0x00, 0x00, 0x00, 0x01, 0x1c, 0xd3.toByte(), 0x96.toByte()
     )
     private val HANDSHAKE_PACKET = byteArrayOf(
         0x5a.toByte(), 0xa5.toByte(), 0x00, 0x06, 0x05, 0x07, 0x00, 0x34, 0x68, 0x96.toByte()
     )
-
     fun start(route: P2pController.Route) {
         try {
             if (route.network() != null) route.network().bindSocket(socket)
@@ -32,17 +30,13 @@ internal class NiuConnection : AutoCloseable {
             socket.connect(InetSocketAddress(remoteIp, 11119), 4000)
             socket.tcpNoDelay = true
             receive()
-
             socket.getOutputStream().write(PROBE_PACKET)
             socket.getOutputStream().flush()
             
-            // ① 按 AI 的指示，把握手间隔改成了 350 毫秒
             Thread.sleep(350)
-
             socket.getOutputStream().write(HANDSHAKE_PACKET)
             socket.getOutputStream().flush()
             handshakeStep = 1
-
             if (!negotiated.await(8, TimeUnit.SECONDS)) {
                 throw IOException("小牛仪表未响应完全握手")
             }
@@ -51,7 +45,6 @@ internal class NiuConnection : AutoCloseable {
             throw e
         }
     }
-
     private fun receive() {
         Thread {
             try {
@@ -62,17 +55,14 @@ internal class NiuConnection : AutoCloseable {
                     val size = input.read(buffer, offset, buffer.size - offset)
                     if (size < 0) break
                     offset += size
-
                     var i = 0
                     while (i <= offset - 6) {
                         if (buffer[i] == 0x5a.toByte() && buffer[i+1] == 0xa5.toByte()) {
                             val len = ((buffer[i+2].toInt() and 0xFF) shl 8) or (buffer[i+3].toInt() and 0xFF)
                             val totalLen = 4 + len
-
                             if (i + totalLen <= offset) {
                                 val cmd = buffer[i+4]
                                 val subCmd = buffer[i+5]
-
                                 if (cmd == 0x06.toByte()) {
                                     if (subCmd == 0x07.toByte() && handshakeStep == 1) {
                                         handshakeStep = 2
@@ -104,8 +94,6 @@ internal class NiuConnection : AutoCloseable {
             }
         }.apply { name = "Niu Receive"; isDaemon = true }.start()
     }
-
-    // ② 这是全新的 send 方法，直接暴力切片
     fun send(annexB: ByteArray, timestampMs: Long, spsLevel: Int) {
         try {
             checkHealth()
@@ -114,19 +102,13 @@ internal class NiuConnection : AutoCloseable {
                 return
             }
             Log.d("NiuConnection","send annexB.size=${annexB.size}")
-
-            // 1. 修补 SPS level_idc 为 22（2.2级别）
             val data = patchSpsLevel(annexB, spsLevel)
-
-            // 2. 整个数据按 4096 字节分片
             val maximumFragment = 4096
             val count = (data.size + maximumFragment - 1) / maximumFragment
             for (index in 0 until count) {
                 val start = index * maximumFragment
                 val end = minOf(start + maximumFragment, data.size)
                 val chunkSize = end - start
-
-                // 头 17 字节：5a a5 [len] 03 05 [6个0] [整帧大小3B] [倒计数2B]
                 val len = 16 + chunkSize
                 val header = ByteBuffer.allocate(17).order(ByteOrder.BIG_ENDIAN)
                 header.put(0x5a.toByte()).put(0xa5.toByte())
@@ -138,15 +120,19 @@ internal class NiuConnection : AutoCloseable {
                 header.put(((data.size shr 8) and 0xFF).toByte())
                 header.put((data.size and 0xFF).toByte())
                 header.putShort((count - 1 - index).toShort())
-
-                // 数据 + 尾 3 字节：00 00 96
                 val packet = ByteArray(17 + chunkSize + 3)
                 System.arraycopy(header.array(), 0, packet, 0, 17)
                 System.arraycopy(data, start, packet, 17, chunkSize)
                 packet[17 + chunkSize] = 0x00
                 packet[17 + chunkSize + 1] = 0x00
                 packet[17 + chunkSize + 2] = 0x96.toByte()
+                
                 socket.getOutputStream().write(packet)
+                
+                // 👇 新增的延时：每个分片发完稍微停一下
+                if (fragmentDelayMs > 0) {
+                    Thread.sleep(fragmentDelayMs.toLong())
+                }
             }
             socket.getOutputStream().flush()
         } catch (e: Exception) {
@@ -154,8 +140,6 @@ internal class NiuConnection : AutoCloseable {
             fail(e)
         }
     }
-
-    // ③ 强制把 SPS 里的等级改成 22
     private fun patchSpsLevel(annexB: ByteArray, level: Int): ByteArray {
         var i = 0
         while (i < annexB.size - 4) {
@@ -172,19 +156,16 @@ internal class NiuConnection : AutoCloseable {
         }
         return annexB
     }
-
     private fun checkHealth() {
         failure?.let { throw it }
         if (closed) throw IOException("小牛会话已停止")
     }
-
     private fun fail(e: Exception) {
         if (!closed) {
             failure = if (e is IOException) e else IOException(e.message, e)
             close()
         }
     }
-
     override fun close() {
         closed = true
         negotiated.countDown()
