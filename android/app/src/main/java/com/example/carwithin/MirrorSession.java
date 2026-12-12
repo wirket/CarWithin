@@ -322,9 +322,9 @@ try {
                     long sendStartedNs=SystemClock.elapsedRealtimeNanos();
                     
                     if(niux!=null) {
-                        niux.send(data,timestamp);
-                        packets[0]++;
-                        bytes[0]+=data.length;
+                    niux.send(data, timestamp, profile.fps() > 27 ? 30 : 22);
+                    packets[0]++;
+                    bytes[0]+=data.length;
                     } else if(kove!=null) {
                         kove.send(data,timestamp);
                         packets[0]++;
