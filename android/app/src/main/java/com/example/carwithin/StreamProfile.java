@@ -78,9 +78,14 @@ public record StreamProfile(int width, int height, int fps, int bitrate, int rot
         return new StreamProfile(640,352,30,4194304,0,Scale.FIT,Codec.H264,80,Transport.EASYCONN_BLE_TCP);
     }
     public static StreamProfile niuNx() {
-    // 官方/iOS源码：800×480，码率 2–6 Mbps，帧率 13（≤27 用 SPS level 2.2）
-    return new StreamProfile(800, 480, 13, 4000000, 0, Scale.FIT, Codec.H264, 80, Transport.NIU_NX_TCP);
-    }
+    // 默认参数：13帧，4M码率
+    return niuNx(13, 4000000);
+}
+
+public static StreamProfile niuNx(int fps, int bitrate) {
+    // 动态参数：接收传进来的 fps 和 bitrate
+    return new StreamProfile(800, 480, fps, bitrate, 0, Scale.FIT, Codec.H264, 80, Transport.NIU_NX_TCP);
+}
     public static StreamProfile kove450R(){
         return thinkerRide(1280, 640);
     }
