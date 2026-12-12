@@ -616,6 +616,36 @@ class MainActivity : ComponentActivity() {
                                             modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
                                             style = MaterialTheme.typography.bodySmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        if (state.model == InstrumentModel.NIU_NX_PRO) {
+    Rule()
+    var niuFpsExpanded by remember { mutableStateOf(false) }
+    Box {
+        Setting(ImageVector.vectorResource(R.drawable.ic_frame_speed), Green, "小牛帧率", "${state.niuFps} FPS",
+            enabled = idle, selector = true) { niuFpsExpanded = true }
+        DropdownMenu(niuFpsExpanded, { niuFpsExpanded = false }) {
+            niuFrameRates.forEach { fps ->
+                DropdownMenuItem(text = { Text("$fps FPS") }, onClick = {
+                    service?.selectNiuFps(fps)
+                    niuFpsExpanded = false
+                })
+            }
+        }
+    }
+    Rule()
+    var niuBitrateExpanded by remember { mutableStateOf(false) }
+    Box {
+        Setting(ImageVector.vectorResource(R.drawable.ic_frame_speed), Green, "小牛码率", "${state.niuBitrateMbps} Mbps",
+            enabled = idle, selector = true) { niuBitrateExpanded = true }
+        DropdownMenu(niuBitrateExpanded, { niuBitrateExpanded = false }) {
+            niuBitratesMbps.forEach { mbps ->
+                DropdownMenuItem(text = { Text("$mbps Mbps") }, onClick = {
+                    service?.selectNiuBitrate(mbps)
+                    niuBitrateExpanded = false
+                })
+            }
+        }
+    }
+}
                                         Rule()
                                         Setting(Icons.Outlined.PlayArrow, Orange, "声音",
                                             if (state.model == InstrumentModel.BROWSER && state.browserSound) "Wi-Fi 伴音" else "手机输出") { page = Page.SOUND }
