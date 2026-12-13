@@ -28,7 +28,7 @@ import java.util.concurrent.Executors
 internal val carLifeFrameRates = listOf(20, 30, 60)
 private const val DEFAULT_CARLIFE_FPS = 60
 internal val niuFrameRates = listOf(13, 15, 20, 30, 60)
-internal val niuBitratesMbps = listOf(2, 3, 4, 5, 6)
+internal val niuBitratesMbps = listOf(1, 2, 3, 4, 5, 6)
 
 internal enum class CarLifeResolutionMode(val title: String, val note: String) {
     INSTRUMENT_PROPORTIONAL("车机等比高清", "默认·按当前仪表比例放大"),
