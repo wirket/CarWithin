@@ -62,6 +62,10 @@ public final class MirrorSession {
     private volatile NiuConnection niu;
     private volatile ThinkerRideConnection thinkerRide;
     private volatile ShouquConnection shouqu;
+private static final long NIUX_STILL_WINDOW_MS = 1000L;
+private int  lastNiuHash;
+private long lastNiuSendAt;
+private int[] hashLine;
 
     public MirrorSession(android.content.Context context,P2pController.Route route,File capture,boolean repeatKey,StreamProfile profile,FrameSource source,Listener listener) {
         this(context, route, capture, repeatKey, profile, source, listener, null);
