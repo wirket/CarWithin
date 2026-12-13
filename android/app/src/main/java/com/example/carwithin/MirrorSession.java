@@ -275,7 +275,20 @@ try {
                 if(sq!=null) sq.checkHealth();
                 if((kcpRef==null || kcpRef.waitSnd()<256) && inFlight.size()<2 && FramePacing.shouldSubmit(now,nextFrame,lastSubmittedAt,source.hasFreshFrame(),profile.fps())) {
                     long drawStartedNs=SystemClock.elapsedRealtimeNanos();
-                    int input=source.draw(canvas,paint,submitted)?(gpu!=null?0:codec.dequeueInputBuffer(0)):-1;
+                    boolean drawn = source.draw(canvas,paint,submitted);
+if (drawn && niux != null) {
+    int h = quickHash(bitmap);
+    if (h == lastNiuHash && now - lastNiuSendAt < NIUX_STILL_WINDOW_MS) {
+        source.submitted();
+        lastSubmittedAt = now;
+        nextFrame = FramePacing.nextDeadline(now, nextFrame, profile.fps());
+        drawn = false;
+    } else {
+        lastNiuHash = h;
+        lastNiuSendAt = now;
+    }
+}
+int input = drawn ? (gpu!=null?0:codec.dequeueInputBuffer(0)) : -1;
                     if(input>=0) {
                         long pts=(now-began)*1000;
                         if(gpu!=null)gpu.submit(bitmap,pts,source.freshFrame());
