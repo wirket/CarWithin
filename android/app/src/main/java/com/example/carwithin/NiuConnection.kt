@@ -15,7 +15,7 @@ internal class NiuConnection : AutoCloseable {
     @Volatile private var failure: IOException? = null
     private var handshakeStep = 0
     // 👇 新增的字段：逐片发送间隔(ms)，防止冲爆仪表缓冲
-    private var fragmentDelayMs = 3
+    private var fragmentDelayMs = 0
     private val PROBE_PACKET = byteArrayOf(
         0x5a.toByte(), 0xa5.toByte(), 0x00, 0x0a, 0x05, 0x09, 0x00, 0x00, 0x00, 0x00, 0x01, 0x1c, 0xd3.toByte(), 0x96.toByte()
     )
