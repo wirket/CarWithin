@@ -274,6 +274,14 @@ try {
                 if(thinker!=null) thinker.checkHealth();
                 if(sq!=null) sq.checkHealth();
                 if((kcpRef==null || kcpRef.waitSnd()<256) && inFlight.size()<2 && FramePacing.shouldSubmit(now,nextFrame,lastSubmittedAt,source.hasFreshFrame(),profile.fps())) {
+                    // 👇 加入心跳：每 3 秒强制请求一次关键帧，防止仪表看门狗超时闪退
+if(now>=nextSync) {
+    Bundle b=new Bundle();
+    b.putInt(MediaCodec.PARAMETER_KEY_REQUEST_SYNC_FRAME,0);
+    codec.setParameters(b);
+    nextSync=now+3000; 
+}
+// 👆 心跳代码结束
                     long drawStartedNs=SystemClock.elapsedRealtimeNanos();
                     boolean drawn = source.draw(canvas,paint,submitted);
 if (drawn && niux != null) {
