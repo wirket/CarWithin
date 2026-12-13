@@ -17,18 +17,31 @@ internal class NiuConnection : AutoCloseable {
     // 👇 新增的字段：逐片发送间隔(ms)，防止冲爆仪表缓冲
     private var fragmentDelayMs = 2
     private val PROBE_PACKET = byteArrayOf(
-        0x5a.toByte(), 0xa5.toByte(), 0x00, 0x0a, 0x05, 0x09, 0x00, 0x00, 0x00, 0x00, 0x01, 0x1c, 0xd3.toByte(), 0x96.toByte()
-    )
-    private val HANDSHAKE_PACKET = byteArrayOf(
-        0x5a.toByte(), 0xa5.toByte(), 0x00, 0x06, 0x05, 0x07, 0x00, 0x34, 0x68, 0x96.toByte()
-    )
-    fun start(route: P2pController.Route) {
-        try {
-            if (route.network() != null) route.network().bindSocket(socket)
-            val remoteIp = route.remote ?: java.net.InetAddress.getByName("192.168.1.1")
-            socket.bind(InetSocketAddress(route.local, 0))
-            socket.connect(InetSocketAddress(remoteIp, 11119), 4000)
-            socket.tcpNoDelay = true
+    // 删除 fragmentDelayMs，改用滑动窗口限速
+private val maxBytesPerSecond = 150_000L  // 限制为 1.2 Mbps (官方约0.8M)
+private var rateWindowStartMs = 0L
+private var rateWindowBytes = 0L
+
+private fun throttle(bytes: Int) {
+    val now = android.os.SystemClock.elapsedRealtime()
+    if (now - rateWindowStartMs >= 1000) { 
+        rateWindowStartMs = now
+        rateWindowBytes = 0 
+    }
+    rateWindowBytes += bytes
+    if (rateWindowBytes > maxBytesPerSecond) {
+        val excess = rateWindowBytes - maxBytesPerSecond
+        // 超出的部分稍微睡一下，平滑发送速率
+        Thread.sleep(excess * 1000 / maxBytesPerSecond)
+    }
+}
+
+private val PROBE_PACKET = byteArrayOf(
+    0x5a.toByte(), 0xa5.toByte(), 0x00, 0x0a, 0x05, 0x09, 0x00, 0x00, 0x00, 0x00, 0x01, 0x1c, 0xd3.toByte(), 0x96.toByte()
+)
+private val HANDSHAKE_PACKET = byteArrayOf(
+    0x5a.toByte(), 0xa5.toByte(), 0x00, 0x06, 0x05, 0x07, 0x00, 0x34, 0x68, 0x96.toByte()
+)
             receive()
             socket.getOutputStream().write(PROBE_PACKET)
             socket.getOutputStream().flush()
@@ -121,18 +134,17 @@ internal class NiuConnection : AutoCloseable {
                 header.put((data.size and 0xFF).toByte())
                 header.putShort((count - 1 - index).toShort())
                 val packet = ByteArray(17 + chunkSize + 3)
-                System.arraycopy(header.array(), 0, packet, 0, 17)
-                System.arraycopy(data, start, packet, 17, chunkSize)
-                packet[17 + chunkSize] = 0x00
-                packet[17 + chunkSize + 1] = 0x00
-                packet[17 + chunkSize + 2] = 0x96.toByte()
-                
-                socket.getOutputStream().write(packet)
-                
-                // 👇 新增的延时：每个分片发完稍微停一下
-                if (fragmentDelayMs > 0) {
-                    Thread.sleep(fragmentDelayMs.toLong())
-                }
+System.arraycopy(header.array(), 0, packet, 0, 17)
+System.arraycopy(data, start, packet, 17, chunkSize)
+packet[17 + chunkSize] = 0x00
+packet[17 + chunkSize + 1] = 0x00
+packet[17 + chunkSize + 2] = 0x96.toByte()
+
+// ❌ 把原来的 if (fragmentDelayMs > 0) {...} 删掉
+// 👇 换成这一句
+throttle(packet.size)
+
+socket.getOutputStream().write(packet)
             }
             socket.getOutputStream().flush()
         } catch (e: Exception) {
