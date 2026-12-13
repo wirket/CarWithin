@@ -20,17 +20,20 @@ internal class NiuConnection : AutoCloseable {
     private var rateWindowStartMs = 0L
     private var rateWindowBytes = 0L
     private fun throttle(bytes: Int) {
-        val now = SystemClock.elapsedRealtime()
-        if (now - rateWindowStartMs >= 1000) { 
-            rateWindowStartMs = now
-            rateWindowBytes = 0 
+    val now = android.os.SystemClock.elapsedRealtime()
+    if (now - rateWindowStartMs >= 1000) { 
+        rateWindowStartMs = now
+        rateWindowBytes = 0 
+    }
+    rateWindowBytes += bytes
+    if (rateWindowBytes > maxBytesPerSecond) {
+        val excess = rateWindowBytes - maxBytesPerSecond
+        // 👇 这里是核心修改：限制单次最多睡 15 毫秒，防止彻底卡死发包线程
+        val sleepMs = (excess * 1000 / maxBytesPerSecond).coerceAtMost(15L)
+        if (sleepMs > 0) {
+            try { Thread.sleep(sleepMs) } catch (_: InterruptedException) {}
         }
-        rateWindowBytes += bytes
-        if (rateWindowBytes > maxBytesPerSecond) {
-            val excess = rateWindowBytes - maxBytesPerSecond
-            // 超出的部分稍微睡一下，平滑发送速率
-            Thread.sleep(excess * 1000 / maxBytesPerSecond)
-        }
+    }
     }
     // 👆 智能滑动窗口限速器 👆
     private val PROBE_PACKET = byteArrayOf(
