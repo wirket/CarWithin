@@ -434,10 +434,36 @@ try {
             source.close();
             if (thinker != null) thinkerRideBle.awaitClosed();
             if (transportFailure != null && !stopped) listener.transportLost(transportFailure);
-            else listener.finished();
+                    else listener.finished();
+    }
+}
+
+private int quickHash(Bitmap bmp) {
+    final int w = bmp.getWidth(), h = bmp.getHeight();
+    if (w <= 0 || h <= 0) return 0;
+
+    if (hashLine == null || hashLine.length < w) {
+        hashLine = new int[w];
+    }
+
+    final int sx = Math.max(1, w / 40);
+    final int sy = Math.max(1, h / 30);
+
+    int hash = 0;
+    for (int y = 0; y < h; y += sy) {
+        bmp.getPixels(hashLine, 0, w, 0, y, w, 1);
+        for (int x = 0; x < w; x += sx) {
+            int c = hashLine[x];
+            int q = (((c >> 19) & 0x1F) << 10)
+                  | (((c >> 11) & 0x1F) << 5)
+                  |  ((c >>  3) & 0x1F);
+            hash = hash * 31 + (q ^ (x << 16) ^ y);
         }
     }
-    private static boolean isTransientJpegSocketError(Exception error) {
+    return hash;
+}
+
+private static boolean isTransientJpegSocketError(Exception error) {
         if (error instanceof PortUnreachableException || error instanceof NoRouteToHostException) return true;
         for (Throwable cause = error; cause != null; cause = cause.getCause()) {
             if (cause instanceof ErrnoException errno) {
